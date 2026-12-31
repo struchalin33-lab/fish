@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Обское море: карта и глубины</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#f3f7f8;--ink:#10303d;--line:#b9ccd3;--accent:#0b6e8a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f232c;--ink:#e3eff2;--line:#34515d;--accent:#5cc3dc}}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0 8px 0 0}
+button,.file{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.file input{display:none}
+#map{flex:1}
+#status{padding:6px 12px;border-top:1px solid var(--line)}
+.legend{background:var(--bg);color:var(--ink);padding:6px 10px;border-radius:6px}
+.legend i{display:inline-block;width:12px;height:12px;margin-right:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Обское море</h1>
+  <button onclick="location.href='/import'">Добавить MBTiles</button>
+  <button id="locate" aria-pressed="false">Где я</button>
+  <button id="toRes">Водохранилище</button>
+  <button id="toObl">Вся область</button>
+  <label class="file">Загрузить точки или изобаты<input id="data" type="file" accept=".csv,.json,.geojson"></label>
+  <label class="file">Наложить карту-картинку<input id="img" type="file" accept="image/*"></label>
+  <label>Прозрачность <input id="op" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+  <button id="edit" aria-pressed="false" hidden>Подогнать картинку</button>
+</header>
+<div id="map"></div>
+<div id="status" role="status">Глубины пока не загружены. Добавьте файл CSV, GeoJSON или изображение карты.</div>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $('status').textContent = t;
+const RES = [[53.75,81.3],[54.9,83.2]], OBL = [[53.3,75.1],[57.2,85.1]];
+
+const esri = n => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`,{maxZoom:18,attribution:'Tiles © Esri'});
+const topo = esri('World_Topo_Map'), sat = esri('World_Imagery');
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const map = L.map('map',{layers:[topo]}).fitBounds(RES);
+const depths = L.featureGroup().addTo(map);
+L.control.layers({'Топографическая':topo,'Спутник':sat,'OSM (только на сайте)':osm},{'Глубины':depths}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+
+const SCALE = [[2,'#bfe9f2'],[5,'#7ccbe0'],[10,'#3b9cc4'],[15,'#1f68a0'],[Infinity,'#123a6b']];
+const color = d => Number.isFinite(d) ? SCALE.find(s => d <= s[0])[1] : '#666';
+const legend = L.control({position:'bottomright'});
+legend.onAdd = () => {
+  const el = L.DomUtil.create('div','legend');
+  el.innerHTML = ['0–2','2–5','5–10','10–15','> 15'].map((t,i)=>`<div><i style="background:${SCALE[i][1]}"></i>${t} м</div>`).join('');
+  return el;
+};
+legend.addTo(map);
+
+// CSV: широта,долгота,глубина (разделитель ; или , или табуляция)
+function csvToGeo(text){
+  const features = [];
+  for (const row of text.split(/\r?\n/)) {
+    const sep = row.includes(';') ? ';' : row.includes('\t') ? '\t' : ',';
+    const [lat,lon,d] = row.split(sep).map(v => parseFloat(v.replace(',','.')));
+    if ([lat,lon,d].every(Number.isFinite))
+      features.push({type:'Feature',properties:{depth:d},geometry:{type:'Point',coordinates:[lon,lat]}});
+  }
+  return {type:'FeatureCollection',features};
+}
+const depthOf = f => Math.abs(parseFloat(f.properties?.depth ?? f.properties?.DEPTH ?? f.properties?.VALDCO));
+const label = d => Number.isFinite(d) ? `Глубина ${d} м` : 'Глубина не указана';
+
+$('data').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const text = await file.text();
+    const geo = /\.csv$/i.test(file.name) ? csvToGeo(text) : JSON.parse(text);
+    const layer = L.geoJSON(geo,{
+      style: f => ({color:color(depthOf(f)),weight:2,fillOpacity:.5}),
+      pointToLayer: (f,ll) => L.circleMarker(ll,{radius:5}),
+      onEachFeature: (f,l) => l.bindTooltip(label(depthOf(f)),{sticky:true})
+    });
+    if (!layer.getLayers().length) throw new Error('в файле нет подходящих данных');
+    depths.addLayer(layer);
+    map.fitBounds(layer.getBounds());
+    say(`Загружено объектов: ${layer.getLayers().length}`);
+  } catch (err) { say(`Не удалось прочитать файл: ${err.message}`); }
+  e.target.value = '';
+};
+
+// Картинка с картой глубин и два перетаскиваемых угла для привязки
+let overlay, handles = [];
+$('img').onchange = e => {
+  const file = e.target.files[0]; if (!file) return;
+  if (overlay) depths.removeLayer(overlay);
+  handles.forEach(h => h.remove());
+  let saved; try { saved = JSON.parse(localStorage.getItem('corners:'+file.name)); } catch {}
+  const b = map.getBounds().pad(-0.2);
+  const corners = saved || [b.getNorthWest(), b.getSouthEast()];
+  overlay = L.imageOverlay(URL.createObjectURL(file), corners, {opacity:+$('op').value}).addTo(depths);
+  handles = corners.map(c => L.marker(c,{draggable:true}).on('drag',() => {
+    const pts = handles.map(h => h.getLatLng());
+    overlay.setBounds(L.latLngBounds(pts));
+    try { localStorage.setItem('corners:'+file.name, JSON.stringify(pts)); } catch {}
+  }));
+  $('edit').hidden = false;
+  setEdit(!saved);
+  map.fitBounds(corners);
+  e.target.value = '';
+};
+function setEdit(on){
+  $('edit').setAttribute('aria-pressed',on);
+  handles.forEach(h => on ? h.addTo(map) : h.remove());
+  if (on) say('Перетащите два маркера, чтобы берега на картинке совпали с картой.');
+}
+$('edit').onclick = () => setEdit($('edit').getAttribute('aria-pressed') !== 'true');
+$('op').oninput = e => overlay?.setOpacity(+e.target.value);
+
+// Местоположение: следим за позицией, пока кнопка включена
+let watch = null, me, ring, first;
+function stop(){
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = null; me?.remove(); ring?.remove(); me = ring = null;
+  $('locate').setAttribute('aria-pressed',false);
+}
+$('locate').onclick = () => {
+  if (watch !== null) { stop(); say('Отслеживание выключено.'); return; }
+  if (!navigator.geolocation) return say('Этот браузер не умеет определять местоположение.');
+  first = true; $('locate').setAttribute('aria-pressed',true); say('Определяю местоположение…');
+  watch = navigator.geolocation.watchPosition(({coords:c}) => {
+    const ll = [c.latitude,c.longitude];
+    if (!me) {
+      ring = L.circle(ll,{radius:c.accuracy,weight:1,color:'#d6336c',interactive:false}).addTo(map);
+      me = L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#d6336c',fillOpacity:1}).addTo(map);
+    }
+    me.setLatLng(ll); ring.setLatLng(ll).setRadius(c.accuracy);
+    if (first) { map.setView(ll,14); first = false; }
+    say(`Вы здесь: ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)} (точность ±${Math.round(c.accuracy)} м)`);
+  }, err => {
+    stop();
+    say(err.code === 1 ? 'Доступ к геолокации запрещён. Разрешите его в настройках браузера.' : 'Не удалось определить местоположение. Проверьте, включён ли GPS.');
+  }, {enableHighAccuracy:true, timeout:20000});
+};
+$('toRes').onclick = () => map.fitBounds(RES);
+$('toObl').onclick = () => map.fitBounds(OBL);
+</script>
+<script>
+// Слои MBTiles, которые отдаёт server.py
+const tiles = [];
+if (location.protocol !== 'file:') fetch('layers.json').then(r => r.ok ? r.json() : []).then(list => {
+  const bad = [], all = L.latLngBounds([]);
+  for (const m of list) {
+    if (m.format === 'pbf') { bad.push(m.name); continue; }
+    const layer = L.tileLayer(`tiles/${m.id}/{z}/{x}/{y}`, {
+      minNativeZoom: m.min, maxNativeZoom: m.max, minZoom: Math.max(0, m.min - 3), maxZoom: 19,
+      bounds: m.bounds || undefined, opacity: +$('op').value, zIndex: 5
+    });
+    depths.addLayer(layer); tiles.push(layer);
+    if (m.bounds) all.extend(m.bounds);
+  }
+  if (tiles.length) { legend.remove(); say(`Подключено карт глубин: ${tiles.length}`); }
+  if (all.isValid()) map.fitBounds(all);
+  if (bad.length) say(`Векторные MBTiles (pbf) пока не поддерживаются: ${bad.join(', ')}`);
+}).catch(() => say('Не удалось получить список карт от server.py.'));
+$('op').addEventListener('input', e => tiles.forEach(t => t.setOpacity(+e.target.value)));
+</script>
+</body>
+</html>
