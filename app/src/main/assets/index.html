@@ -7,46 +7,76 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-:root{color-scheme:light;--bg:#f3f7f8;--ink:#10303d;--line:#b9ccd3;--accent:#0b6e8a}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f232c;--ink:#e3eff2;--line:#34515d;--accent:#5cc3dc}}
-html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
-h1{font-size:16px;margin:0 8px 0 0}
-button,.file{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body,#map{height:100%;margin:0}
+body{font:16px/1.4 system-ui,sans-serif;overflow:hidden;color:#10303d}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select,.file{background:#fff;border:1px solid #b9ccd3;border-radius:10px;padding:10px 12px}
+.fab{position:fixed;z-index:1000;width:54px;height:54px;border-radius:50%;padding:0;font-size:26px;box-shadow:0 2px 8px #0005}
+#menuBtn{left:14px;top:14px}#locate{right:14px;bottom:96px}#add{right:14px;bottom:28px;background:#0b6e8a;color:#fff}
+#locate[aria-pressed=true]{background:#d6336c;color:#fff}
+#status{position:fixed;z-index:999;left:78px;right:14px;top:18px;background:#fffe;border-radius:10px;padding:8px 12px;box-shadow:0 2px 8px #0003}
+#shade{position:fixed;inset:0;z-index:1500;background:#0006}
+#menu{position:fixed;z-index:1600;top:0;bottom:0;left:0;width:min(86vw,340px);background:#f3f7f8;padding:16px;overflow:auto;transform:translateX(-105%);transition:transform .25s}
+#menu.open{transform:none}
+#menu h2{font-size:14px;margin:18px 0 8px;color:#4b6973}
+#menu>button,#menu>.file,#menu>select{display:block;width:100%;margin-bottom:8px;text-align:left}
 .file input{display:none}
-#map{flex:1}
-#status{padding:6px 12px;border-top:1px solid var(--line)}
-.legend{background:var(--bg);color:var(--ink);padding:6px 10px;border-radius:6px}
-.legend i{display:inline-block;width:12px;height:12px;margin-right:6px}
+#menu input[type=range]{width:100%}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>button{text-align:left}.row .go{flex:1;border-left-width:8px;overflow-wrap:anywhere}
+.row small{display:block;color:#4b6973}
+#cross{position:fixed;z-index:998;left:50%;top:50%;transform:translate(-50%,-50%);font-size:40px;color:#d6336c;pointer-events:none}
+.sheet{position:fixed;z-index:1400;left:0;right:0;bottom:0;max-height:80%;overflow:auto;background:#fff;border-radius:16px 16px 0 0;padding:14px;box-shadow:0 -2px 12px #0004}
+.sheet input,.sheet textarea{width:100%;border:1px solid #b9ccd3;border-radius:10px;padding:10px;margin-bottom:8px}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pick button{width:44px;height:44px;padding:0}.pick button[aria-pressed=true]{outline:3px solid #10303d}
+.pin{width:34px;height:34px;border-radius:50%;border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 1px 5px #0007}
+.legend{background:#fff;padding:6px 10px;border-radius:8px}.legend i{display:inline-block;width:12px;height:12px;margin-right:6px}
 </style>
 </head>
 <body>
-<header>
-  <h1>Обское море</h1>
-  <button onclick="location.href='/import'">Добавить MBTiles</button>
-  <button id="locate" aria-pressed="false">Где я</button>
+<div id="map"></div>
+<div id="status" role="status" hidden></div>
+<button class="fab" id="menuBtn" aria-label="Меню">☰</button>
+<button class="fab" id="locate" aria-label="Где я" aria-pressed="false">◎</button>
+<button class="fab" id="add" aria-label="Добавить точку">＋</button>
+<div id="shade" hidden></div>
+<nav id="menu">
+  <h2>КАРТА</h2>
   <button id="toRes">Водохранилище</button>
   <button id="toObl">Вся область</button>
-  <label class="file">Загрузить точки или изобаты<input id="data" type="file" accept=".csv,.json,.geojson"></label>
-  <label class="file">Наложить карту-картинку<input id="img" type="file" accept="image/*"></label>
-  <label>Прозрачность <input id="op" type="range" min="0" max="1" step="0.05" value="0.6"></label>
-  <button id="edit" aria-pressed="false" hidden>Подогнать картинку</button>
-</header>
-<div id="map"></div>
-<div id="status" role="status">Глубины пока не загружены. Добавьте файл CSV, GeoJSON или изображение карты.</div>
+  <select id="base" aria-label="Подложка"><option value="topo">Топографическая</option><option value="sat">Спутник</option><option value="osm">OpenStreetMap</option></select>
+  <h2>ГЛУБИНЫ</h2>
+  <button onclick="location.href='/import'">Добавить MBTiles</button>
+  <label class="file">Загрузить точки или изобаты<input id="data" type="file"></label>
+  <label><input id="show" type="checkbox" checked> Показывать глубины</label>
+  <label>Прозрачность<input id="op" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+  <h2>МОИ ТОЧКИ</h2>
+  <div id="list"></div>
+</nav>
+<div id="cross" hidden>✛</div>
+<div class="sheet" id="place" hidden>
+  <p>Наведите прицел на нужное место.</p>
+  <button id="here">Поставить здесь</button> <button id="atMe">Где я стою</button> <button class="cancel">Отмена</button>
+</div>
+<div class="sheet" id="form" hidden>
+  <input id="name" placeholder="Наименование (обязательно)" maxlength="80">
+  <textarea id="desc" placeholder="Описание" rows="2"></textarea>
+  <div class="pick" id="symbols"></div>
+  <div class="pick" id="colors"></div>
+  <button id="save">Сохранить</button> <button class="cancel">Отмена</button>
+</div>
 <script>
 const $ = id => document.getElementById(id);
-const say = t => $('status').textContent = t;
+let hide;
+const say = t => { $('status').textContent = t; $('status').hidden = false; clearTimeout(hide); hide = setTimeout(() => $('status').hidden = true, 4000); };
 const RES = [[53.75,81.3],[54.9,83.2]], OBL = [[53.3,75.1],[57.2,85.1]];
 
 const esri = n => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`,{maxZoom:18,attribution:'Tiles © Esri'});
 const topo = esri('World_Topo_Map'), sat = esri('World_Imagery');
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
-const map = L.map('map',{layers:[topo]}).fitBounds(RES);
+const map = L.map('map',{layers:[topo],zoomControl:false}).fitBounds(RES);
 const depths = L.featureGroup().addTo(map);
-L.control.layers({'Топографическая':topo,'Спутник':sat,'OSM (только на сайте)':osm},{'Глубины':depths}).addTo(map);
 L.control.scale({imperial:false}).addTo(map);
 
 const SCALE = [[2,'#bfe9f2'],[5,'#7ccbe0'],[10,'#3b9cc4'],[15,'#1f68a0'],[Infinity,'#123a6b']];
@@ -57,7 +87,6 @@ legend.onAdd = () => {
   el.innerHTML = ['0–2','2–5','5–10','10–15','> 15'].map((t,i)=>`<div><i style="background:${SCALE[i][1]}"></i>${t} м</div>`).join('');
   return el;
 };
-legend.addTo(map);
 
 // CSV: широта,долгота,глубина (разделитель ; или , или табуляция)
 function csvToGeo(text){
@@ -84,40 +113,12 @@ $('data').onchange = async e => {
       onEachFeature: (f,l) => l.bindTooltip(label(depthOf(f)),{sticky:true})
     });
     if (!layer.getLayers().length) throw new Error('в файле нет подходящих данных');
-    depths.addLayer(layer);
+    depths.addLayer(layer); legend.addTo(map);
     map.fitBounds(layer.getBounds());
     say(`Загружено объектов: ${layer.getLayers().length}`);
   } catch (err) { say(`Не удалось прочитать файл: ${err.message}`); }
   e.target.value = '';
 };
-
-// Картинка с картой глубин и два перетаскиваемых угла для привязки
-let overlay, handles = [];
-$('img').onchange = e => {
-  const file = e.target.files[0]; if (!file) return;
-  if (overlay) depths.removeLayer(overlay);
-  handles.forEach(h => h.remove());
-  let saved; try { saved = JSON.parse(localStorage.getItem('corners:'+file.name)); } catch {}
-  const b = map.getBounds().pad(-0.2);
-  const corners = saved || [b.getNorthWest(), b.getSouthEast()];
-  overlay = L.imageOverlay(URL.createObjectURL(file), corners, {opacity:+$('op').value}).addTo(depths);
-  handles = corners.map(c => L.marker(c,{draggable:true}).on('drag',() => {
-    const pts = handles.map(h => h.getLatLng());
-    overlay.setBounds(L.latLngBounds(pts));
-    try { localStorage.setItem('corners:'+file.name, JSON.stringify(pts)); } catch {}
-  }));
-  $('edit').hidden = false;
-  setEdit(!saved);
-  map.fitBounds(corners);
-  e.target.value = '';
-};
-function setEdit(on){
-  $('edit').setAttribute('aria-pressed',on);
-  handles.forEach(h => on ? h.addTo(map) : h.remove());
-  if (on) say('Перетащите два маркера, чтобы берега на картинке совпали с картой.');
-}
-$('edit').onclick = () => setEdit($('edit').getAttribute('aria-pressed') !== 'true');
-$('op').oninput = e => overlay?.setOpacity(+e.target.value);
 
 // Местоположение: следим за позицией, пока кнопка включена
 let watch = null, me, ring, first;
@@ -146,6 +147,76 @@ $('locate').onclick = () => {
 };
 $('toRes').onclick = () => map.fitBounds(RES);
 $('toObl').onclick = () => map.fitBounds(OBL);
+
+// Меню-шторка
+function menu(open){ $('menu').classList.toggle('open',open); $('shade').hidden = !open; }
+$('menuBtn').onclick = () => menu(true);
+$('shade').onclick = () => menu(false);
+['toRes','toObl'].forEach(id => $(id).addEventListener('click',() => menu(false)));
+const bases = {topo,sat,osm};
+$('base').onchange = e => { Object.values(bases).forEach(l => l.remove()); bases[e.target.value].addTo(map); };
+$('show').onchange = e => e.target.checked ? depths.addTo(map) : depths.remove();
+
+// Мои точки (хранятся в телефоне)
+let points = [];
+try { points = JSON.parse(localStorage.getItem('points')) || []; } catch {}
+const pins = L.layerGroup().addTo(map);
+let draft = null, symbol, tint;
+
+function store(){
+  try { localStorage.setItem('points',JSON.stringify(points)); }
+  catch { say('Не удалось сохранить точки в памяти.'); }
+}
+function el(tag,text,cls){ const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; }
+function render(){
+  pins.clearLayers(); $('list').replaceChildren();
+  if (!points.length) $('list').append(el('p','Пока нет точек. Нажмите ＋ на карте.'));
+  for (const p of points) {
+    const icon = el('div',p.symbol,'pin'); icon.style.background = p.color;
+    const marker = L.marker(p.ll,{icon:L.divIcon({html:icon,className:'',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(pins);
+    const info = el('div',''); info.append(el('b',p.name), el('div',p.desc), el('small',`${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}`));
+    marker.bindPopup(info);
+    const row = el('div','','row'), go = el('button',`${p.symbol} ${p.name}`,'go'), edit = el('button','✎'), del = el('button','🗑');
+    go.style.borderLeftColor = p.color; if (p.desc) go.append(el('small',p.desc));
+    go.onclick = () => { menu(false); map.setView(p.ll,15); marker.openPopup(); };
+    edit.onclick = () => { menu(false); openForm(p); };
+    del.onclick = () => {
+      if (del.textContent !== 'Удалить?') { del.textContent = 'Удалить?'; return; }
+      points = points.filter(x => x !== p); store(); render();
+    };
+    row.append(go,edit,del); $('list').append(row);
+  }
+}
+function picker(box,values,current,paint,choose){
+  $(box).replaceChildren(...values.map(v => {
+    const b = el('button',''); paint(b,v); b.setAttribute('aria-pressed',v === current);
+    b.onclick = () => { choose(v); [...$(box).children].forEach(x => x.setAttribute('aria-pressed',x === b)); };
+    return b;
+  }));
+}
+function close(){ $('place').hidden = $('form').hidden = $('cross').hidden = true; draft = null; }
+function openForm(p){
+  close(); draft = p; $('form').hidden = false;
+  $('name').value = p.name || ''; $('desc').value = p.desc || '';
+  symbol = p.symbol || '📍'; tint = p.color || '#e03131';
+  picker('symbols',['📍','🎣','🐟','⚓','⛵','⚠️','🏕️','⭐'],symbol,(b,v) => b.textContent = v,v => symbol = v);
+  picker('colors',['#e03131','#f08c00','#ffd43b','#2f9e44','#1c7ed6','#7048e8','#343a40'],tint,(b,v) => b.style.background = v,v => tint = v);
+}
+$('add').onclick = () => { close(); $('place').hidden = $('cross').hidden = false; };
+$('here').onclick = () => { const c = map.getCenter(); openForm({ll:[c.lat,c.lng]}); };
+$('atMe').onclick = () => {
+  if (me) { const c = me.getLatLng(); openForm({ll:[c.lat,c.lng]}); }
+  else say('Сначала нажмите ◎ и дождитесь определения места.');
+};
+document.querySelectorAll('.cancel').forEach(b => b.onclick = close);
+$('save').onclick = () => {
+  const name = $('name').value.trim();
+  if (!name) { say('Введите наименование точки.'); $('name').focus(); return; }
+  Object.assign(draft,{name,desc:$('desc').value.trim(),symbol,color:tint});
+  if (!points.includes(draft)) points.push(draft);
+  store(); render(); close(); say('Точка сохранена.');
+};
+render();
 </script>
 <script>
 // Слои MBTiles, которые отдаёт server.py
